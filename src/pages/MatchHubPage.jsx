@@ -5,6 +5,8 @@ import { navy, themeMap } from "../data/theme";
 import { useCountdown } from "../hooks/useCountdown";
 import { useRides } from "../hooks/useRides";
 import { auth } from "../lib/firebase";
+import PostRideModal from "../components/PostRideModal";
+import ImageLightbox from "../components/ImageLightbox";
 
 function HeroCountdown({ kickoff }) {
   const { d, h, m, s, done } = useCountdown(kickoff);
@@ -27,9 +29,11 @@ export default function MatchHubPage() {
   const { matchId } = useParams();
   const navigate = useNavigate();
   const match = getMatch(matchId);
-  const { rides, bookedRideIds, requestSeat } = useRides(matchId);
+  const { rides, bookedRideIds, requestSeat, postRide, deleteRide } = useRides(matchId);
   const [loadingRideId, setLoadingRideId] = useState(null);
   const [rideError, setRideError] = useState(null);
+  const [showPostRide, setShowPostRide] = useState(false);
+  const [proofUrl, setProofUrl] = useState(null);
 
   const handleRequestSeat = async (rideId) => {
     if (!auth.currentUser) { navigate("/login"); return; }
@@ -135,8 +139,30 @@ export default function MatchHubPage() {
                   <div key={ride.id} className="hub-card" style={cardStyle()}>
                     <Avatar bg={ride.driverBg} text={ride.driverInitials} />
                     <div style={{ flex: 1, minWidth: "140px" }}>
-                      <div style={{ fontSize: "15px", fontWeight: 600, color: navy.cream }}>{ride.driverName}</div>
+                      <div style={{ fontSize: "15px", fontWeight: 600, color: navy.cream }}>
+                        {ride.driverName}
+                        {ride.driverEmail && (
+                          <span style={{ fontSize: "14px", fontWeight: 500, color: navy.cream, marginLeft: "8px" }}>· {ride.driverEmail}</span>
+                        )}
+                      </div>
                       <div style={{ fontSize: "15px", fontWeight: 600, color: navy.cream }}>📍 {ride.origin}{ride.destination ? ` → ${ride.destination}` : ""}</div>
+                      {ride.carModel && (
+                        <div style={{ fontSize: "13px", color: navy.slate, marginTop: "2px" }}>🚙 {ride.carModel}</div>
+                      )}
+                      {ride.contact && (
+                        <div style={{ fontSize: "13px", color: navy.slate, marginTop: "2px" }}>📱 {ride.contact}</div>
+                      )}
+                      {ride.proofUrl && (
+                        <div style={{ fontSize: "13px", color: "#4ade80", marginTop: "4px", fontWeight: 600 }}>
+                          ✅ Verified ride ·{" "}
+                          <span onClick={() => setProofUrl(ride.proofUrl)} style={{ textDecoration: "underline", cursor: "pointer" }}>view proof</span>
+                        </div>
+                      )}
+                      {auth.currentUser?.uid === ride.driverId && (
+                        <div onClick={() => deleteRide(ride.id)} style={{ fontSize: "12px", color: navy.slate, marginTop: "6px", cursor: "pointer" }}>
+                          🗑 Remove my ride
+                        </div>
+                      )}
                     </div>
                     <div style={{ textAlign: "center", minWidth: "70px" }}>
                       <div style={{ fontSize: "11px", color: navy.slate, fontWeight: 600, letterSpacing: "0.5px" }}>DEPARTS</div>
@@ -159,6 +185,16 @@ export default function MatchHubPage() {
               })}
             </div>
           )}
+          <div style={{ marginTop: "18px" }}>
+            <button
+              onClick={() => { if (!auth.currentUser) { navigate("/login"); return; } setRideError(null); setShowPostRide(true); }}
+              style={{
+                background: `linear-gradient(135deg, ${accentLight}, ${homeColor})`,
+                border: "none", borderRadius: "24px", padding: "12px 28px",
+                fontSize: "13px", fontFamily: "'Outfit',sans-serif", fontWeight: 600,
+                color: navy.deepest, cursor: "pointer",
+              }}>🚗 Offer a Ride</button>
+          </div>
         </section>
 
         {/* Meetups */}
@@ -214,6 +250,19 @@ export default function MatchHubPage() {
           </div>
         </section>
       </main>
+
+      {showPostRide && (
+        <PostRideModal
+          theme={{ accent: homeColor, light: accentLight }}
+          navy={navy}
+          onClose={() => setShowPostRide(false)}
+          onSubmit={async (form) => {
+            await postRide(form);
+            setShowPostRide(false);
+          }}
+        />
+      )}
+      {proofUrl && <ImageLightbox src={proofUrl} onClose={() => setProofUrl(null)} />}
     </div>
   );
 }

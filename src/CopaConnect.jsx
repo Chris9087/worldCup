@@ -4,6 +4,8 @@ import stadiumImg from "./assets/images/stadiumWC.png";
 import { useRides } from "./hooks/useRides";
 import { auth } from "./lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
+import PostRideModal from "./components/PostRideModal";
+import ImageLightbox from "./components/ImageLightbox";
 
 /* ── theme color map per country ── */
 const themeMap = {
@@ -59,6 +61,26 @@ const users = [
   { name: "Carlos P.", initials: "CP", groups: ["🇵🇦"], rides: 2, meetups: 3, bg: "#005EB8" },
 ];
 
+/* ── Match schedule (single source of truth for badge + countdown) ── */
+const matchSchedule = [
+  { label:"BRAZIL vs MOROCCO",  flags:["🇧🇷","🇲🇦"], date:"JUNE 13",  kickoff:"2026-06-13T18:00:00-04:00" },
+  { label:"FRANCE vs SENEGAL",  flags:["🇫🇷","🇸🇳"], date:"JUNE 16",  kickoff:"2026-06-16T15:00:00-04:00" },
+  { label:"NORWAY vs SENEGAL",  flags:["🇳🇴","🇸🇳"], date:"JUNE 22",  kickoff:"2026-06-22T20:00:00-04:00" },
+  { label:"ECUADOR vs GERMANY", flags:["🇪🇨","🇩🇪"], date:"JUNE 25",  kickoff:"2026-06-25T16:00:00-04:00" },
+  { label:"ENGLAND vs PANAMA",  flags:["🏴󠁧󠁢󠁥󠁮󠁧󠁿","🇵🇦"], date:"JUNE 27",  kickoff:"2026-06-27T17:00:00-04:00" },
+  { label:"ROUND OF 32",        flags:["⚽","🏆"], date:"JUNE 30",  kickoff:"2026-06-30T19:00:00-04:00" },
+  { label:"ROUND OF 16",        flags:["⚽","🏆"], date:"JULY 5",   kickoff:"2026-07-05T16:00:00-04:00" },
+  { label:"THE FINAL",          flags:["⚽","🏆"], date:"JULY 19",  kickoff:"2026-07-19T15:00:00-04:00" },
+];
+
+/* Returns the match to feature: a match stays "current" until 24h after its
+   kickoff, so a game that's live or just finished keeps showing instead of
+   jumping ahead. Falls back to the last match once everything has passed. */
+function getNextMatch(nowMs = Date.now()) {
+  return matchSchedule.find((m) => new Date(m.kickoff).getTime() + 86400000 > nowMs)
+      || matchSchedule[matchSchedule.length - 1];
+}
+
 /* ── Trophy SVG ── */
 function TrophySVG({ size = 180, accentColor, lightColor }) {
   return (
@@ -108,10 +130,10 @@ function TrophySVG({ size = 180, accentColor, lightColor }) {
 }
 
 /* ── Countdown ── */
-function CountdownTimer({ lightColor, mutedColor }) {
+function CountdownTimer({ lightColor, mutedColor, kickoff }) {
   const [timeLeft, setTimeLeft] = useState({});
   useEffect(() => {
-    const target = new Date("2026-06-16T15:00:00-04:00");
+    const target = new Date(kickoff);
     const tick = () => {
       const diff = target - new Date();
       if (diff <= 0) return setTimeLeft({ d:0,h:0,m:0,s:0 });
@@ -125,7 +147,7 @@ function CountdownTimer({ lightColor, mutedColor }) {
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [kickoff]);
 
   return (
     <div style={{ display:"flex", gap:"20px", justifyContent:"center" }}
@@ -159,15 +181,19 @@ function CountdownTimer({ lightColor, mutedColor }) {
 export default function CopaConnect() {
   const [joinedGroups, setJoinedGroups] = useState(new Set());
   const [activeTheme, setActiveTheme] = useState(null);
-  const [activeSection, setActiveSection] = useState("groups");
+  const [activeSection, setActiveSection] = useState("transportation");
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [menuOpen, setMenuOpen] = useState(false);
   const [loadingRideId, setLoadingRideId] = useState(null);
   const [rideError, setRideError] = useState(null);
   const [user, setUser] = useState(() => auth.currentUser);
+  const [showPostRide, setShowPostRide] = useState(false);
+  const [proofUrl, setProofUrl] = useState(null);
+  const nextMatch = getNextMatch(now);
+  const matchLive = now >= new Date(nextMatch.kickoff).getTime();
   const navigate = useNavigate();
-  const { rides, bookedRideIds, requestSeat } = useRides();
+  const { rides, bookedRideIds, requestSeat, postRide, deleteRide } = useRides();
 
   useEffect(() => onAuthStateChanged(auth, setUser), []);
   const displayName = user?.displayName || user?.email?.split("@")[0] || "";
@@ -581,7 +607,7 @@ export default function CopaConnect() {
             fontWeight:500, letterSpacing:"1px",
             marginBottom:"4px",
           }}>
-            🇧🇷 BRAZIL vs MOROCCO 🇲🇦 — FIRST KICK JUNE 13
+            {nextMatch.flags[0]} {nextMatch.label} {nextMatch.flags[1]} — {matchLive ? "🔴 LIVE NOW" : nextMatch.date}
           </div>
 
           {/* Trophy — always gold */}
@@ -626,8 +652,16 @@ export default function CopaConnect() {
               fontSize:"11px", color:navy.creamSubtle,
               textAlign:"center", letterSpacing:"3px",
               fontWeight:600, marginBottom:"10px",
-            }}>🇫🇷 FRANCE vs SENEGAL 🇸🇳 COUNTDOWN</div>
-            <CountdownTimer lightColor={theme.light} mutedColor={navy.creamMuted} />
+            }}>{nextMatch.flags[0]} {nextMatch.label} {nextMatch.flags[1]} {matchLive ? "" : "COUNTDOWN"}</div>
+            {matchLive ? (
+              <div style={{
+                fontFamily:"'Bebas Neue',sans-serif",
+                fontSize:"clamp(30px,5vw,52px)",
+                color:theme.light, letterSpacing:"3px", textAlign:"center",
+              }}>🔴 LIVE NOW</div>
+            ) : (
+              <CountdownTimer lightColor={theme.light} mutedColor={navy.creamMuted} kickoff={nextMatch.kickoff} />
+            )}
           </div>
 
           {/* CTAs */}
@@ -703,8 +737,8 @@ export default function CopaConnect() {
             
             { id:"transportation", label:"Transportation", icon:"🚆" },
             { id:"culture", label:"The Grub Guide", icon:"🍽️" },
-            { id:"groups", label:"Country Groups", icon:"🌍" },
             { id:"carpools", label:"Carpools", icon:"🚗" },
+            { id:"groups", label:"Country Groups", icon:"🌍" },
             { id:"community", label:"Community", icon:"👥" },
           ].map(s=>(
             <button key={s.id} className="nav-pill" role="tab"
@@ -889,8 +923,28 @@ export default function CopaConnect() {
                     <div style={{ flex:1, minWidth:"140px" }}>
                       <div style={{ fontSize:"15px", fontWeight:600, color:navy.cream, marginBottom:"2px" }}>
                         {ride.driverName}
+                        {ride.driverEmail && (
+                          <span style={{ fontSize:"14px", fontWeight:500, color:navy.cream, marginLeft:"8px" }}>· {ride.driverEmail}</span>
+                        )}
                       </div>
                       <div style={{ fontSize:"15px", fontWeight:600, color:navy.cream }}>📍 {ride.origin}{ride.destination ? ` → ${ride.destination}` : ""}</div>
+                      {ride.carModel && (
+                        <div style={{ fontSize:"13px", color:navy.slate, marginTop:"2px" }}>🚙 {ride.carModel}</div>
+                      )}
+                      {ride.contact && (
+                        <div style={{ fontSize:"13px", color:navy.slate, marginTop:"2px" }}>📱 {ride.contact}</div>
+                      )}
+                      {ride.proofUrl && (
+                        <div style={{ fontSize:"13px", color:"#4ade80", marginTop:"4px", fontWeight:600 }}>
+                          ✅ Verified ride ·{" "}
+                          <span onClick={() => setProofUrl(ride.proofUrl)} style={{ textDecoration:"underline", cursor:"pointer" }}>view proof</span>
+                        </div>
+                      )}
+                      {auth.currentUser?.uid === ride.driverId && (
+                        <div onClick={() => deleteRide(ride.id)} style={{ fontSize:"12px", color:navy.slate, marginTop:"6px", cursor:"pointer" }}>
+                          🗑 Remove my ride
+                        </div>
+                      )}
                     </div>
                     <div style={{ textAlign:"center", minWidth:"70px" }}>
                       <div style={{ fontSize:"11px", color:navy.slate, fontWeight:600, letterSpacing:"0.5px" }}>DEPARTS</div>
@@ -931,7 +985,9 @@ export default function CopaConnect() {
               })}
             </div>
             <div style={{ marginTop:"24px", textAlign:"center" }}>
-              <button style={{
+              <button
+                onClick={() => { if (!auth.currentUser) { navigate("/login"); return; } setRideError(null); setShowPostRide(true); }}
+                style={{
                 background:`linear-gradient(135deg, ${theme.light}, ${theme.accent})`,
                 border:"none", borderRadius:"24px",
                 padding:"14px 32px", fontSize:"14px",
@@ -941,6 +997,18 @@ export default function CopaConnect() {
                 transition:"all 0.5s ease",
               }}>🚗 Offer a Ride</button>
             </div>
+            {showPostRide && (
+              <PostRideModal
+                theme={theme}
+                navy={navy}
+                onClose={() => setShowPostRide(false)}
+                onSubmit={async (form) => {
+                  await postRide(form);
+                  setShowPostRide(false);
+                }}
+              />
+            )}
+            {proofUrl && <ImageLightbox src={proofUrl} onClose={() => setProofUrl(null)} />}
           </section>
         )}
 
@@ -1013,10 +1081,45 @@ export default function CopaConnect() {
               </div>
             </div>
 
+            {/* Carpools — jump to the Carpools tab */}
+            <button onClick={()=>setActiveSection("carpools")}
+              className="carpool-card fade-up"
+              style={{
+                width:"100%", textAlign:"left", cursor:"pointer", font:"inherit",
+                background: navy.base, borderRadius:"16px", padding:"24px",
+                border:`1px solid ${navy.mid}`, boxShadow:"0 2px 12px rgba(0,0,0,0.15)",
+                display:"flex", alignItems:"center", gap:"18px",
+                flexWrap:"wrap", marginTop:"16px",
+              }}>
+              <div style={{
+                width:"56px", height:"56px", borderRadius:"16px",
+                background:`linear-gradient(135deg, ${navy.mid}, ${navy.light})`,
+                display:"flex", alignItems:"center", justifyContent:"center",
+                fontSize:"26px", flexShrink:0,
+              }}>🚗</div>
+              <div style={{ flex:1, minWidth:"200px" }}>
+                <div style={{ fontSize:"17px", fontWeight:700, color:navy.cream, marginBottom:"4px" }}>
+                  Carpools to MetLife
+                </div>
+                <div style={{ fontSize:"13px", color:navy.slate, lineHeight:1.6 }}>
+                  Share a ride with fans from your area — split gas and skip the parking chaos. Browse open seats by match.
+                </div>
+              </div>
+              <div style={{
+                display:"inline-flex", alignItems:"center", gap:"8px", flexShrink:0,
+                background:`linear-gradient(135deg, ${theme.light}, ${theme.accent})`,
+                borderRadius:"20px", padding:"10px 22px",
+                fontSize:"13px", fontFamily:"'Outfit',sans-serif",
+                fontWeight:600, color:navy.deepest,
+                boxShadow:`0 4px 18px ${theme.glow}`,
+              }}>Find a Carpool →</div>
+            </button>
+
             {/* Official shuttle — per match */}
             <div className="fade-up" style={{
               background: navy.base, borderRadius:"16px", padding:"24px",
               border:`1px solid ${navy.mid}`, boxShadow:"0 2px 12px rgba(0,0,0,0.15)",
+              marginTop:"20px",
             }}>
               <div style={{ display:"flex", alignItems:"center", gap:"14px", marginBottom:"18px" }}>
                 <div style={{
@@ -1074,39 +1177,7 @@ export default function CopaConnect() {
               </div>
             </div>
 
-            {/* Carpools — jump to the Carpools tab */}
-            <button onClick={()=>setActiveSection("carpools")}
-              className="carpool-card fade-up"
-              style={{
-                width:"100%", textAlign:"left", cursor:"pointer", font:"inherit",
-                background: navy.base, borderRadius:"16px", padding:"24px",
-                border:`1px solid ${navy.mid}`, boxShadow:"0 2px 12px rgba(0,0,0,0.15)",
-                display:"flex", alignItems:"center", gap:"18px",
-                flexWrap:"wrap", marginTop:"16px",
-              }}>
-              <div style={{
-                width:"56px", height:"56px", borderRadius:"16px",
-                background:`linear-gradient(135deg, ${navy.mid}, ${navy.light})`,
-                display:"flex", alignItems:"center", justifyContent:"center",
-                fontSize:"26px", flexShrink:0,
-              }}>🚗</div>
-              <div style={{ flex:1, minWidth:"200px" }}>
-                <div style={{ fontSize:"17px", fontWeight:700, color:navy.cream, marginBottom:"4px" }}>
-                  Carpools to MetLife
-                </div>
-                <div style={{ fontSize:"13px", color:navy.slate, lineHeight:1.6 }}>
-                  Share a ride with fans from your area — split gas and skip the parking chaos. Browse open seats by match.
-                </div>
-              </div>
-              <div style={{
-                display:"inline-flex", alignItems:"center", gap:"8px", flexShrink:0,
-                background:`linear-gradient(135deg, ${theme.light}, ${theme.accent})`,
-                borderRadius:"20px", padding:"10px 22px",
-                fontSize:"13px", fontFamily:"'Outfit',sans-serif",
-                fontWeight:600, color:navy.deepest,
-                boxShadow:`0 4px 18px ${theme.glow}`,
-              }}>Find a Carpool →</div>
-            </button>
+
           </section>
         )}
 
@@ -1287,7 +1358,7 @@ export default function CopaConnect() {
           </span>
         </div>
         <div style={{ fontSize:"11px", color:navy.slate, position:"relative" }}>
-          Made with ⚽ for the beautiful game
+          Made for ⚽ the beautiful game
         </div>
       </footer>
     </div>

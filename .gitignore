@@ -4,3 +4,7 @@ dist
 *.local
 .env
 .vite
+
+playwright-report/
+test-results/
+*-debug.log
